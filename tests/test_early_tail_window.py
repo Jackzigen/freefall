@@ -113,7 +113,7 @@ def test_silence_of_the_same_length_after_the_snapshot_keeps_the_transcript(ms):
         e = EarlyTranscriber(FakeSTT("open"), 24000)
         audio = VOICE * 7200 + SILENCE * 7200
         e.feed(audio, audio)
-        e.feed(SILENCE * (24000 * ms // 1000 * 2), audio + SILENCE * (24000 * ms // 1000 * 2))
+        e.feed(SILENCE * (24000 * ms // 1000), audio + SILENCE * (24000 * ms // 1000))
         return await e.take()
 
     assert asyncio.run(run()) == "open"
