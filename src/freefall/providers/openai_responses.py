@@ -70,6 +70,7 @@ class OpenAIResponses:
                         retry_after=parse_retry_after(response.headers.get("retry-after")),
                     )
                 saw_event = False
+                pending: list[str] = []
                 async for line in response.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -77,10 +78,29 @@ class OpenAIResponses:
                     if data == "[DONE]":
                         self.timing.mark_done()
                         return
+                    # An event may split its payload over several `data:`
+                    # lines; they join into one JSON object (the same read
+                    # sse_json() gives the chat-completions adapters). A
+                    # complete single-line object still parses directly, so
+                    # servers that send them with no separators keep working.
+                    # Only a line cut off at its end can continue on the next
+                    # one; a mid-string error is a broken reply, named as such.
+                    if pending:
+                        pending.append(data)
+                        raw = "\n".join(pending)
+                    else:
+                        raw = data
                     try:
-                        event = json.loads(data)
-                    except json.JSONDecodeError:
-                        raise ProviderError(f"{host} sent a reply that is not valid JSON") from None
+                        event = json.loads(raw)
+                    except json.JSONDecodeError as exc:
+                        if pending and exc.pos != len(raw):
+                            # The joined lines cannot be one object: a broken
+                            # reply, named as such instead of dropped.
+                            raise ProviderError(f"{host} sent a reply that is not valid JSON") from None
+                        if not pending:
+                            pending.append(data)
+                        continue
+                    pending.clear()
                     saw_event = True
                     kind = event.get("type") if isinstance(event, dict) else None
                     if kind == "response.output_text.delta":
