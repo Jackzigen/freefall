@@ -133,8 +133,14 @@ class EnergyVAD:
             self._steady_samples = samples
 
     def flush(self) -> list[VADEvent]:
-        if self._active and self._buf:
-            self._active = False
-            pcm, self._buf = bytes(self._buf), bytearray()
+        pcm, self._buf = bytes(self._buf), bytearray()
+        # Reset like a natural end on every flush, not just an open utterance:
+        # a quiet stretch that never opened still counts toward the next one's
+        # start_ms and rides along as its pre-roll.
+        self._voiced_samples = 0
+        self._peak_db = -120.0
+        self._pre = []
+        self._active = False
+        if pcm:
             return [VADEvent("end", pcm, self._t)]
         return []
