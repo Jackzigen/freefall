@@ -562,7 +562,8 @@ Replace the example URL with your gateway URL; for a gateway on another host, us
 - Signed and notarized app downloads, so you do not need to build the app yourself.
 - MCP server: more tools and remote brains.
 - More providers and decision backends.
-- Published latency benchmarks across models.
+
+Latency benchmarks are published: [BENCHMARKS.md](BENCHMARKS.md). Feature work that contributors can pick up lives in the [contributor roadmap](https://github.com/walidboulanouar/freefall/issues/165).
 
 ## Contributing
 
