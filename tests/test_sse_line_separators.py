@@ -76,3 +76,57 @@ def test_responses_delta_with_raw_line_separator_arrives_whole(monkeypatch):
         + 'data: {"type": "response.completed", "response": {}}\n'
     ).encode("utf-8")
     assert collect_responses(monkeypatch, [body]) == ["caf" + LS + "after"]
+
+
+class _CountingStream(httpx.AsyncByteStream):
+    """Counts reads; the sentinel comment chunk after the event must never be
+    needed to dispatch a complete CR-only event."""
+
+    def __init__(self, chunks: list[bytes]):
+        self.chunks = list(chunks) + [b"# sentinel-comment"]
+        self.reads = 0
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            self.reads += 1
+            yield chunk
+
+
+async def _first_event_reads(stream: _CountingStream) -> tuple[dict, int]:
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, stream=stream))
+    with patch("freefall.providers._http.client", lambda base_url: httpx.AsyncClient(transport=transport)):
+        gen = _http.sse_json("https://example.invalid/v1/chat/completions", headers={}, payload={})
+        try:
+            event = await gen.__anext__()
+            return event, stream.reads
+        finally:
+            await gen.aclose()
+
+
+async def _drain_lines(resp: httpx.Response) -> list[str]:
+    return [line async for line in _http._sse_lines(resp)]
+
+
+def test_cr_only_event_dispatches_without_an_extra_read():
+    # A CR-only event ending in a blank line is complete on its own: dispatch
+    # must not wait for another read that a still-open connection may never
+    # send (regression: the trailing CR was held for a possible LF, so the
+    # blank line never yielded and a pending multi-line event hung until the
+    # next chunk — the sentinel read below). The first data line is an
+    # incomplete JSON prefix, so the event stays pending until the blank line.
+    payload = b'data: {"x":\rdata: "ok"}\r\r'
+    for cut in range(len(payload) + 1):  # every two-chunk split
+        stream = _CountingStream([payload[:cut], payload[cut:]])
+        event, reads = asyncio.run(_first_event_reads(stream))
+        assert event == {"x": "ok"}, f"split at {cut}: {event}"
+        # The sentinel comment after the event must never be read: a
+        # still-open connection that sends nothing further still delivers.
+        assert reads <= 2, f"split at {cut}: {reads} reads to dispatch"
+
+
+def test_drained_stream_still_closes_lines_on_a_trailing_cr():
+    payload = b'data: {"x": "ok"}\r\r'
+    stream = _CountingStream([payload])
+    lines = asyncio.run(_drain_lines(httpx.Response(200, stream=stream)))
+    # the trailing non-empty chunk becomes a final partial line, as before
+    assert lines == ['data: {"x": "ok"}', "", "# sentinel-comment"]

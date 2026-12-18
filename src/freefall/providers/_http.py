@@ -101,30 +101,30 @@ async def _sse_lines(resp: httpx.Response) -> AsyncIterator[str]:
     semantics), which sit inside JSON strings in streamed events and silently
     split an event that never parses again.
     """
-    pending_cr = False
+    # A CR ends its line at once; whether an LF follows only decides if one
+    # more (empty) line starts. Holding the line until that is known would
+    # delay the event past the chunk — hanging a still-open connection that
+    # sends nothing after the blank line.
+    pending_lf = False
     buffer: list[str] = []
 
     async for text in resp.aiter_text():
-        if pending_cr:
-            text = "\r" + text
-            pending_cr = False
-        # A lone CR ends a line only once we know the next character is not LF.
-        if text.endswith("\r"):
-            pending_cr = True
-            text = text[:-1]
-
         start = 0
         i = 0
-        while i < len(text):
+        n = len(text)
+        while i < n:
+            if pending_lf:
+                pending_lf = False
+                if text[i] == "\n":  # the LF half of a CRLF: not a line ending
+                    i += 1
+                    start = i
+                    continue
             ch = text[i]
             if ch == "\r":
                 buffer.append(text[start:i])
                 yield "".join(buffer)
                 buffer = []
-                if i + 1 == len(text):
-                    pending_cr = True
-                elif text[i + 1] == "\n":
-                    i += 1
+                pending_lf = True
                 start = i + 1
             elif ch == "\n":
                 buffer.append(text[start:i])
@@ -132,7 +132,7 @@ async def _sse_lines(resp: httpx.Response) -> AsyncIterator[str]:
                 buffer = []
                 start = i + 1
             i += 1
-        if start < len(text):
+        if start < n:
             buffer.append(text[start:])
 
     if buffer:
