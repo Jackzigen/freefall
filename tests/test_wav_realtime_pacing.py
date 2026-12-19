@@ -1,7 +1,9 @@
 import asyncio
 import io
 import wave
+from types import SimpleNamespace
 
+from freefall.audio import sources
 from freefall.audio.sources import wav_chunks
 
 
@@ -15,27 +17,51 @@ def _wav_bytes(pcm: bytes, rate: int) -> bytes:
     return buf.getvalue()
 
 
-def test_realtime_pacing_does_not_drift(tmp_path):
+def _fake_clock(monkeypatch):
+    """Replace asyncio with a clock that only moves when the test advances it."""
+    state = {"now": 0.0}
+
+    async def sleep(delay):
+        state["now"] += delay
+
+    monkeypatch.setattr(
+        sources,
+        "asyncio",
+        SimpleNamespace(get_running_loop=lambda: SimpleNamespace(time=lambda: state["now"]), sleep=sleep),
+    )
+    return state
+
+
+def test_realtime_pacing_holds_the_audio_clock(tmp_path, monkeypatch):
+    state = _fake_clock(monkeypatch)
     rate = 8000
-    # 20 chunks of 30 ms. The consumer is slower than its slot on every chunk,
-    # so "sleep 30 ms per chunk" pacing falls behind the audio clock by the
-    # summed overshoot (~120 ms here) instead of holding the 30 ms grid.
-    pcm = b"\x00\x20" * (rate * 30 // 1000 * 20)
     path = tmp_path / "tone.wav"
-    path.write_bytes(_wav_bytes(pcm, rate))
-    gaps: list[float] = []
+    path.write_bytes(_wav_bytes(b"\x00\x20" * (rate * 30 // 1000 * 4), rate))
 
     async def run():
-        loop = asyncio.get_running_loop()
-        start = loop.time()
-        last = start
-        async for _ in wav_chunks(path, realtime=True, chunk_ms=30):
-            now = loop.time()
-            gaps.append(now - last)
-            last = now
-            await asyncio.sleep(0.005)  # consumer work inside its slot
-        return loop.time() - start
+        times = []
+        async for _, _rate in wav_chunks(path, realtime=True, chunk_ms=30):
+            times.append(round(state["now"] * 1000))
+            # 45 ms of work inside the first slot, 5 ms after that: a slow
+            # consumer must not drag the stream off the 30 ms grid, and the
+            # slot it missed is skipped instead of replayed.
+            state["now"] += 0.045 if len(times) == 1 else 0.005
+        return times
 
-    elapsed = asyncio.run(run())
-    assert 0.55 < elapsed < 0.68, elapsed  # ~0.60s; naive pacing lands ~0.72s+
-    assert all(gap >= 0.02 for gap in gaps), gaps  # paced, not instant
+    assert asyncio.run(run()) == [30, 75, 90, 120]
+
+
+def test_realtime_pacing_skips_a_late_slot(tmp_path, monkeypatch):
+    state = _fake_clock(monkeypatch)
+    rate = 8000
+    path = tmp_path / "tone.wav"
+    path.write_bytes(_wav_bytes(b"\x00\x20" * (rate * 30 // 1000 * 3), rate))
+
+    async def run():
+        times = []
+        async for _, _rate in wav_chunks(path, realtime=True, chunk_ms=30):
+            times.append(round(state["now"] * 1000))
+            state["now"] += 0.035  # 5 ms past every slot: delivery stays on schedule
+        return times
+
+    assert asyncio.run(run()) == [30, 65, 100]
