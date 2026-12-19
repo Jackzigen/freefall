@@ -90,16 +90,19 @@ async def wav_chunks(
         raise
     step = rate * chunk_ms // 1000 * 2
     loop = asyncio.get_running_loop()
-    chunk_s = chunk_ms / 1000
-    deadline = loop.time() + chunk_s
+    deadline = loop.time()
     for i in range(0, len(pcm), step):
         if realtime:
             # Sleep to an absolute schedule so a slow consumer can't drag the
-            # stream behind the audio clock; the deadline stays on the grid.
+            # stream behind the audio clock; a late wakeup shortens the next
+            # gap instead of delaying the schedule. Each deadline is the
+            # cumulative audio time of the samples delivered so far, so a
+            # chunk size that floors to whole samples (22.05 kHz, 30 ms ->
+            # 661) ends the stream at the file's own duration, not a grid.
+            deadline += min(step, len(pcm) - i) / 2 / rate
             delay = deadline - loop.time()
             if delay > 0:
                 await asyncio.sleep(delay)
-            deadline += chunk_s
         yield pcm[i : i + step], rate
 
 

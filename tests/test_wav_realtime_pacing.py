@@ -65,3 +65,23 @@ def test_realtime_pacing_skips_a_late_slot(tmp_path, monkeypatch):
         return times
 
     assert asyncio.run(run()) == [30, 65, 100]
+
+
+def test_realtime_pacing_ends_a_rounded_tail_at_the_files_own_duration(tmp_path, monkeypatch):
+    # 22050 Hz: a 30 ms chunk floors to 661 samples (29.98 ms of audio), so a
+    # 301 ms file ends with a 27-sample tail. Deadlines follow the samples
+    # actually delivered, so the last chunk lands at the file's own 301 ms
+    # instead of a 330 ms grid point.
+    state = _fake_clock(monkeypatch)
+    rate = 22050
+    samples = rate * 301 // 1000  # 6637
+    path = tmp_path / "tone.wav"
+    path.write_bytes(_wav_bytes(b"\x00\x20" * samples, rate))
+
+    async def run():
+        times = []
+        async for _, _rate in wav_chunks(path, realtime=True, chunk_ms=30):
+            times.append(round(state["now"] * 1000))
+        return times
+
+    assert asyncio.run(run()) == [30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 301]
