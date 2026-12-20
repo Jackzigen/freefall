@@ -106,10 +106,7 @@ class EnergyVAD:
         ):
             out.append(VADEvent("end", bytes(self._buf), self._t))
             self._active = False
-            self._voiced_samples = 0
-            self._peak_db = -120.0
-            self._buf = bytearray()
-            self._pre = []
+            self._reset_utterance()
         return out
 
     def utterance(self) -> bytes:
@@ -132,9 +129,17 @@ class EnergyVAD:
             self._steady_lo = self._steady_hi = db
             self._steady_samples = samples
 
+    def _reset_utterance(self) -> None:
+        """Close out one utterance: a flushed one must start over just like a natural end."""
+        self._voiced_samples = 0
+        self._peak_db = -120.0
+        self._buf = bytearray()
+        self._pre = []
+
     def flush(self) -> list[VADEvent]:
         if self._active and self._buf:
             self._active = False
             pcm, self._buf = bytes(self._buf), bytearray()
+            self._reset_utterance()
             return [VADEvent("end", pcm, self._t)]
         return []
