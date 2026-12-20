@@ -104,12 +104,7 @@ class EnergyVAD:
             or escaped
             or len(self._buf) / 2 / self.rate >= self.max_utterance_s
         ):
-            out.append(VADEvent("end", bytes(self._buf), self._t))
-            self._active = False
-            self._voiced_samples = 0
-            self._peak_db = -120.0
-            self._buf = bytearray()
-            self._pre = []
+            out.append(VADEvent("end", self._close(), self._t))
         return out
 
     def utterance(self) -> bytes:
@@ -134,7 +129,14 @@ class EnergyVAD:
 
     def flush(self) -> list[VADEvent]:
         if self._active and self._buf:
-            self._active = False
-            pcm, self._buf = bytes(self._buf), bytearray()
+            pcm = self._close()
             return [VADEvent("end", pcm, self._t)]
         return []
+
+    def _close(self) -> bytes:
+        pcm, self._buf = bytes(self._buf), bytearray()
+        self._active = False
+        self._voiced_samples = 0
+        self._peak_db = -120.0
+        self._pre = []
+        return pcm
