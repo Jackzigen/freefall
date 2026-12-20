@@ -46,6 +46,14 @@ def test_ping_specs_pings_the_selected_keyless_openai_compatible_planner(monkeyp
     assert _ping_specs(cfg) == ["openai-compatible:Qwen4-35B-A3B"]
 
 
+def test_ping_specs_leaves_a_remote_custom_gateway_explicit(monkeypatch):
+    # Pinging a remote custom server can cost money (#864): only a loopback
+    # planner is pinged without asking.
+    monkeypatch.setenv("FREEFALL_OPENAI_COMPATIBLE_BASE_URL", "https://gateway.example.com/v1")
+    cfg = Config(provider="openai-compatible:Qwen4-35B-A3B", decider="local")
+    assert _ping_specs(cfg) == []
+
+
 def test_ping_specs_ignores_openai_compatible_with_no_server_of_its_own(monkeypatch):
     monkeypatch.delenv("FREEFALL_OPENAI_COMPATIBLE_BASE_URL", raising=False)
     cfg = Config(provider="openai-compatible:any", decider="local")

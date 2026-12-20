@@ -284,9 +284,15 @@ def _ping_specs(cfg: Config) -> list[str]:
         for vendor, default in DEFAULT_PING_MODELS.items()
         if cfg.api_key(vendor)
     ]
-    # The configured keyless openai-compatible planner is pinged directly (public #2453):
+    # A configured keyless openai-compatible planner is pinged directly (public #2453):
     # a server that is configured but never pinged contradicts the report below it.
-    if selected == "openai-compatible" and _configured_openai_compatible(cfg) and cfg.provider not in specs:
+    # Remote gateways stay explicit (#864) — pinging them may charge the user.
+    if (
+        selected == "openai-compatible"
+        and (url := _configured_openai_compatible(cfg))
+        and _is_loopback(url)
+        and cfg.provider not in specs
+    ):
         specs.append(cfg.provider)
     return specs
 
