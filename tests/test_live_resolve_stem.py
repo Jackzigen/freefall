@@ -25,4 +25,7 @@ def test_click_this_does_not_prefix_match_think():
 
 
 def test_this_button_resolves_like_that_button():
-    assert match_ax("this button", _cands()[:1]) == match_ax("that button", _cands()[:1])
+    this = match_ax("this button", _cands()[:1])
+    that = match_ax("that button", _cands()[:1])
+    assert this is not None and that is not None
+    assert this[0]["title"] == that[0]["title"] == "Save"
