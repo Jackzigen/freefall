@@ -115,7 +115,7 @@ public final class Executor {
             guard let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
             if let a = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, a <= 0 { continue }
             let owner = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
-            if let owner, dockPids.contains(owner), displays.contains(where: { Self.coversDisplay(b, $0) }) { continue }
+            if let owner, dockPids.contains(owner), Self.coversEveryDisplay(b, displays) { continue }
             if owner == own, let n = (w[kCGWindowNumber as String] as? NSNumber)?.intValue, ownClickThrough.contains(n) { continue }
             out.append(StackedWindow(x: Double(b["X"] ?? 0), y: Double(b["Y"] ?? 0), w: Double(b["Width"] ?? 0), h: Double(b["Height"] ?? 0),
                                      isTarget: owner == pid && owner != own, owner: w[kCGWindowOwnerName as String] as? String))
@@ -127,6 +127,17 @@ public final class Executor {
     static func coversDisplay(_ b: [String: CGFloat], _ d: CGRect) -> Bool {
         let x = b["X"] ?? 0, y = b["Y"] ?? 0
         return x <= d.minX && y <= d.minY && x + (b["Width"] ?? 0) >= d.maxX && y + (b["Height"] ?? 0) >= d.maxY
+    }
+
+    /// The Dock background shape the pass-through skips: a window covering
+    /// every display it touches. A Dock window spanning a second display
+    /// while covering only part of the clicked one still blocks there (#2693).
+    static func coversEveryDisplay(_ b: [String: CGFloat], _ displays: [CGRect]) -> Bool {
+        guard !displays.isEmpty else { return false }
+        let x = b["X"] ?? 0, y = b["Y"] ?? 0
+        let rect = CGRect(x: x, y: y, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+        let touched = displays.filter { rect.intersects($0) }
+        return !touched.isEmpty && touched.allSatisfy { coversDisplay(b, $0) }
     }
 
     /// Pids of the Dock process: its per-display background window never
