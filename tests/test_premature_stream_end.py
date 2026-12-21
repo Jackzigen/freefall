@@ -79,6 +79,23 @@ def test_openai_stream_with_finish_reason_completes(mock, monkeypatch):
     assert collect(p) == "click 1 2\nclick 6"
 
 
+@pytest.mark.parametrize("placeholder", ["", False])
+def test_openai_placeholder_finish_reason_raises(mock, monkeypatch, placeholder):
+    # An empty string or JSON false is not a finish reason; a stream that then
+    # ends without [DONE] is still cut off, so its last half line must not run.
+    mock(lambda r: sse(CUT_REPLY, {"choices": [{"delta": {}, "finish_reason": placeholder}]}, done=False))
+    p = get_provider("openai-compatible:gpt-6.1", cfg_with(monkeypatch, **COMPAT_ENV))
+    with pytest.raises(ProviderError, match="finish_reason"):
+        collect(p)
+
+
+def test_vercel_placeholder_finish_reason_raises(mock, monkeypatch):
+    mock(lambda r: sse(CUT_REPLY, {"choices": [{"delta": {}, "finish_reason": ""}]}, done=False))
+    p = get_provider("vercel:google/gemini-3.1-flash-lite", cfg_with(monkeypatch, AI_GATEWAY_API_KEY="k"))
+    with pytest.raises(ProviderError, match="finish_reason"):
+        collect(p)
+
+
 def test_vercel_stream_cut_without_finish_reason_raises(mock, monkeypatch):
     mock(lambda r: sse(CUT_REPLY, done=False))
     p = get_provider("vercel:google/gemini-3.1-flash-lite", cfg_with(monkeypatch, AI_GATEWAY_API_KEY="k"))
@@ -104,6 +121,15 @@ def test_gemini_stream_with_finish_reason_completes(mock, monkeypatch):
     mock(lambda r: sse(event))
     p = get_provider("gemini:gemini-3.1-flash-lite", cfg_with(monkeypatch, GEMINI_API_KEY="g"))
     assert collect(p) == "click 1 2\nclick 6"
+
+
+@pytest.mark.parametrize("placeholder", ["", False])
+def test_gemini_placeholder_finish_reason_raises(mock, monkeypatch, placeholder):
+    event = {"candidates": [{"content": {"parts": [{"text": "click 1 2\nclick 6"}]}, "finishReason": placeholder}]}
+    mock(lambda r: sse(event, done=False))
+    p = get_provider("gemini:gemini-3.1-flash-lite", cfg_with(monkeypatch, GEMINI_API_KEY="g"))
+    with pytest.raises(ProviderError, match="finishReason"):
+        collect(p)
 
 
 def test_gemini_computer_use_stream_cut_without_finish_reason_raises(mock, monkeypatch):

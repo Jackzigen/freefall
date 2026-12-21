@@ -511,7 +511,8 @@ class GeminiComputerUseProvider:
                             self.timing.output_tokens = usage.get("candidatesTokenCount")
 
                     for cand in event.get("candidates", ()):
-                        if cand.get("finishReason") is not None:
+                        reason = cand.get("finishReason")
+                        if isinstance(reason, str) and reason:
                             self.timing.saw_finish_reason = True
                         parts = cand.get("content", {}).get("parts", ())
                         for part in parts:

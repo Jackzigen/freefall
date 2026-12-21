@@ -143,7 +143,8 @@ class GeminiProvider:
                                 yield text
                         if cand.get("finishReason") == "MAX_TOKENS":
                             self.timing.truncated = True
-                        if cand.get("finishReason") is not None:
+                        reason = cand.get("finishReason")
+                        if isinstance(reason, str) and reason:
                             self.timing.saw_finish_reason = True
                     usage = ev.get("usageMetadata")
                     if usage:
