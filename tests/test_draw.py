@@ -227,7 +227,7 @@ def test_answer_and_card_reject_links_that_leave_only_blank_text():
     for cmd in (a, c):
         again = parse_line(draw.format_line(cmd))
         assert isinstance(again, Command) and not isinstance(again, Rejected), again
-        assert again.verb == cmd.verb and again.args["text"] == cmd.args["text"]
+        assert again.verb == cmd.verb and again.args == cmd.args
 
 
 def test_drawn_words_never_ask_for_a_secret():
