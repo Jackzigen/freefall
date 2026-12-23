@@ -240,7 +240,9 @@ def loopback_url(url: str) -> str:
         raise LocalURLError(f"local speech-to-text must listen on 127.0.0.1 (this Mac only), got host {u.host!r}")
     if u.userinfo:
         raise LocalURLError("local speech-to-text URL must not carry a user name or password")
-    return str(u).rstrip("/")
+    # Endpoints are appended to the base: a query there would swallow them
+    # (…/v1?x=1/audio/transcriptions) and the server would never see the path.
+    return str(u.copy_with(query=None, fragment=None)).rstrip("/")
 
 
 class LocalWhisper(OpenAITranscription):
