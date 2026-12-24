@@ -6,6 +6,7 @@ from __future__ import annotations
 import array
 import asyncio
 import os
+import time
 import wave
 from pathlib import Path
 from typing import AsyncIterator
@@ -89,9 +90,17 @@ async def wav_chunks(
             exc.filename = str(path)
         raise
     step = rate * chunk_ms // 1000 * 2
+    start = time.monotonic()
+    deadline = start
     for i in range(0, len(pcm), step):
         if realtime:
-            await asyncio.sleep(chunk_ms / 1000)
+            # Pace against the audio clock: chunk k is due chunk_ms * k after
+            # the first chunk. Sleeping the full chunk_ms on top of however
+            # long the consumer took makes a file run longer than it sounds.
+            delay = deadline - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            deadline += chunk_ms / 1000
         yield pcm[i : i + step], rate
 
 

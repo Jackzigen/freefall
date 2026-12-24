@@ -3,6 +3,7 @@ import asyncio
 import json
 import math
 import os
+import time
 
 import pytest
 
@@ -51,6 +52,61 @@ def test_vad_wav_hangover_uses_actual_samples(tmp_path):
 
     # Three chunks fall short of 90 ms, but 17 silent chunks exceed 500 ms.
     assert asyncio.run(boundaries()) == [("start", 4 * chunk / rate), ("end", 21 * chunk / rate)]
+
+
+def test_realtime_wav_playback_tracks_the_wall_clock_despite_slow_consumers(tmp_path):
+    path = tmp_path / "speech.wav"
+    write_wav(path, tone(0.4), RATE)
+    delay = 0.02
+
+    async def consume():
+        start = time.monotonic()
+        consumed = 0
+        async for _, _ in wav_chunks(path, realtime=True, chunk_ms=30):
+            consumed += 1
+            await asyncio.sleep(delay)
+        return consumed, time.monotonic() - start
+
+    chunks, elapsed = asyncio.run(consume())
+    assert chunks == 14
+    # 0.42 s of audio with a 20 ms consumer per chunk: pacing must track the
+    # audio clock (about 0.42 s), not add one full sleep on top of every chunk
+    # (0.70 s, the old fixed-sleep behaviour).
+    assert 0.36 < elapsed < 0.52
+
+
+def test_realtime_wav_drift_stays_bounded_for_fast_consumers(tmp_path):
+    path = tmp_path / "speech.wav"
+    write_wav(path, tone(1.2), RATE)
+
+    async def consume():
+        stamps = []
+        start = time.monotonic()
+        async for _, _ in wav_chunks(path, realtime=True, chunk_ms=30):
+            stamps.append(time.monotonic() - start)
+            await asyncio.sleep(0.008)
+        return stamps
+
+    stamps = asyncio.run(consume())
+    # 40 chunks of 30 ms audio: the last chunk lands near its 1.17 s deadline.
+    # A fixed 30 ms sleep per chunk plus 8 ms of work drifted past 1.4 s.
+    assert stamps[-1] < 1.35
+
+
+def test_realtime_wav_never_yields_early(tmp_path):
+    path = tmp_path / "speech.wav"
+    write_wav(path, tone(0.2), RATE)
+
+    async def consume():
+        stamps = []
+        start = time.monotonic()
+        async for _, _ in wav_chunks(path, realtime=True, chunk_ms=30):
+            stamps.append(time.monotonic() - start)
+        return stamps
+
+    stamps = asyncio.run(consume())
+    for i, stamp in enumerate(stamps):
+        assert stamp >= i * 0.03 - 0.005
 
 
 def test_vad_counts_partial_milliseconds_at_thresholds():
