@@ -45,14 +45,15 @@ set_keychains() {
 }
 # Which stable identity. Reads `security find-identity -v -p codesigning` on
 # stdin; $1 is 1 when the local signing keychain already exists. Prints
-# "local", or "dev <SHA-1> <name>" for the only Apple Development identity.
-# The local one wins when it exists: switching identity would drop the grants
+# "local", or "dev <SHA-1> <name>" for the only Apple Development identity
+# (the same identity listed once per keychain counts as one). The local one
+# wins when it exists: switching identity would drop the grants
 # it already holds once more.
 sign_choice() {
   if [ "$1" = 1 ]; then cat >/dev/null; echo local; return; fi
-  devs="$(grep -E '^[[:space:]]*[0-9]+\) [0-9A-F]{40} "Apple Development: [^"]+"$' || true)"
+  devs="$(grep -E '^[[:space:]]*[0-9]+\) [0-9A-F]{40} "Apple Development: [^"]+"$' | sed -E 's/^[[:space:]]*[0-9]+\) //' | LC_ALL=C sort -u)"
   if [ -n "$devs" ] && [ "$(printf '%s\n' "$devs" | wc -l | tr -d ' ')" = 1 ]; then
-    printf '%s\n' "$devs" | sed -E 's/^[[:space:]]*[0-9]+\) ([0-9A-F]{40}) "(.*)"$/dev \1 \2/'
+    printf '%s\n' "$devs" | sed -E 's/^([0-9A-F]{40}) "(.*)"$/dev \1 \2/'
   else
     echo local
   fi

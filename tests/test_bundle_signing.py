@@ -22,6 +22,8 @@ if not shutil.which("sh"):
 
 DEV = '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: Ada Lovelace (TEAM123456)"'
 DEV2 = '  2) 89ABCDEF0123456789ABCDEF0123456789ABCDEF "Apple Development: Grace Hopper (TEAM654321)"'
+DEV_DUPE = '  2) 0123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: Ada Lovelace (TEAM123456)"'
+DEV2_DUPE = '  7) 89ABCDEF0123456789ABCDEF0123456789ABCDEF "Apple Development: Grace Hopper (TEAM654321)"'
 DEVID = '  1) FEDCBA9876543210FEDCBA9876543210FEDCBA98 "Developer ID Application: Ada Lovelace (TEAM123456)"'
 LOCAL = '  1) 1111111111111111111111111111111111111111 "Freefall Local Signing"'
 FOOTER = "     {n} valid identities found"
@@ -61,6 +63,9 @@ def listing(*lines: str) -> str:
         ),
         ((DEV,), True, "local"),  # this Mac's grants are tied to the local identity already: keep it
         ((LOCAL,), True, "local"),
+        # 3398: the same identity on two keychains is listed twice, once per keychain
+        ((DEV, DEV_DUPE), False, "dev 0123456789ABCDEF0123456789ABCDEF01234567 Apple Development: Ada Lovelace (TEAM123456)"),
+        ((DEV, DEV2, DEV_DUPE, DEV2_DUPE), False, "local"),
     ],
 )
 def test_the_stable_identity_choice(tmp_path, lines, local_exists, expected):
